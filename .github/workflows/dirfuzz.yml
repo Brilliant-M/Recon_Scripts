@@ -115,7 +115,6 @@ jobs:
           fi
           mkdir -p work
           echo "$TARGETS" | tr -s ' ,\t' '\n' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//' | sed '/^$/d' > work/subs.txt
-          # FIXED: Added the count output so the summary shows correctly
           n=$(wc -l < work/subs.txt | tr -d ' ')
           echo "count=$n" >> "$GITHUB_OUTPUT"
 
@@ -132,7 +131,7 @@ jobs:
         run: |
           # 1. Pre-flight check to see if target is alive
           TARGET_URL=$(head -n 1 work/subs.txt)
-          TARGET_URL="https://${TARGET_URL#https://}" # Ensure https
+          TARGET_URL="https://${TARGET_URL#https://}"
           TARGET_URL="https://${TARGET_URL#http://}"
           
           echo "[*] Testing connection to $TARGET_URL..."
@@ -191,27 +190,28 @@ jobs:
 
             echo "[*] Fuzzing: $url"
 
-            ferox_args=(-u "$url" -w "$WORDLIST" -t "$THREADS" --rate-limit "$RATE" --scan-limit 2 --auto-tune --auto-bail --timeout 10 --json -o "${base}.ferox.jsonl" -q)
+            # Removed --auto-bail so it doesn't quit instantly on 403s
+            ferox_args=(-u "$url" -w "$WORDLIST" -t "$THREADS" --rate-limit "$RATE" --scan-limit 2 --auto-tune --timeout 10 --json -o "${base}.ferox.jsonl" -q)
             [[ "$FEROX_RECURSION" -eq 0 ]] && ferox_args+=( --no-recursion )
             [[ -n "$FEROX_DEPTH" ]]        && ferox_args+=( --depth "$FEROX_DEPTH" )
             
-            # Add custom headers to Feroxbuster
             if [[ ${#HDR_ARGS[@]} -gt 0 ]]; then
-              for h in "${HDR_ARGS[@]}"; do
-                ferox_args+=(-H "$h")
-              done
+              for h in "${HDR_ARGS[@]}"; do ferox_args+=(-H "$h"); done
             fi
-            feroxbuster "${ferox_args[@]}" >/dev/null 2>&1 || true
+            
+            echo "[*] Running feroxbuster..."
+            # REMOVED >/dev/null so you can see the error in the logs
+            feroxbuster "${ferox_args[@]}" || echo "⚠️ Feroxbuster exited with error."
 
             ffuf_args=(-w "$WORDLIST" -u "${url%/}/FUZZ" -t "$THREADS" -rate "$RATE" -timeout 10 -ac -of json -o "${base}.ffuf.json" -s)
             
-            # Add custom headers to FFUF
             if [[ ${#HDR_ARGS[@]} -gt 0 ]]; then
-              for h in "${HDR_ARGS[@]}"; do
-                ffuf_args+=(-H "$h")
-              done
+              for h in "${HDR_ARGS[@]}"; do ffuf_args+=(-H "$h"); done
             fi
-            ffuf "${ffuf_args[@]}" >/dev/null 2>&1 || true
+            
+            echo "[*] Running ffuf..."
+            # REMOVED >/dev/null so you can see the error in the logs
+            ffuf "${ffuf_args[@]}" || echo "⚠️ FFUF exited with error."
 
             jq -r '.url // empty' "${base}.ferox.jsonl" 2>/dev/null > "${TMP}/${safe}.ferox.urls" || true
             jq -r '.results[]?.url // empty' "${base}.ffuf.json" 2>/dev/null > "${TMP}/${safe}.ffuf.urls" || true
@@ -233,7 +233,6 @@ jobs:
             ARGS+=(-d "$DEPTH")
           fi
           
-          # Pass custom headers safely
           if [ -n "$HEADERS" ]; then
             echo "[*] Applying custom headers..."
             while IFS= read -r line; do
